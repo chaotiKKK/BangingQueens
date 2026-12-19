@@ -15,8 +15,18 @@ const NO_FREE_FRONTIER := 1
 const NO_BUILD_SITES := 2
 const EXHAUSTED := NO_FREE_FRONTIER | NO_BUILD_SITES
 
-static func initial_state() -> Dictionary:
-	return {"materials": 4, "pact_until": 0}
+const PERSONALITIES := ["aggressive", "defensive", "economic", "diplomatic"]
+
+static func initial_state(personality := "balanced") -> Dictionary:
+	return {"materials": 4, "pact_until": 0, "personality": personality}
+
+static func goal_for(personality: String) -> String:
+	match personality:
+		"aggressive": return "expand"
+		"defensive": return "fortify"
+		"economic": return "prosper"
+		"diplomatic": return "alliance"
+	return "balance"
 
 static func advance(fields: Dictionary, rivals: Dictionary, player: String, seed: int, month: int, founded: String, exhausted: Dictionary) -> Vector2i:
 	var changes := Vector2i.ZERO

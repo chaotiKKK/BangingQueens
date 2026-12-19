@@ -144,10 +144,12 @@ func begin(start_id: String, seed: int, profile: Dictionary = {}, difficulty: in
 		field.levy = 8 + (draw >> 6) % 11
 		field.specialization = ""
 		fields[field.id] = field
+	var _ri := 0
 	for site in sites:
 		fields[site.field].owner = site.id
 		if site.id != player:
-			_rivals[site.id] = Rivals.initial_state()
+			_rivals[site.id] = Rivals.initial_state(Rivals.PERSONALITIES[_ri % Rivals.PERSONALITIES.size()])
+			_ri += 1
 	# Each start has a reachable independent outpost to contest or incorporate.
 	for site in sites:
 		var neighbors: Array = fields[site.field].neighbors
@@ -377,7 +379,10 @@ func _restore_rivals(raw: Variant, schema: int) -> bool:
 		for field_id in row.holdings:
 			if not _restore_rival_field(field_id, row.holdings[field_id], id):
 				return false
-		_rivals[id] = {"materials": int(row.materials), "pact_until": expires}
+		var personality := str(row.get("personality", "balanced"))
+		if not Rivals.PERSONALITIES.has(personality) and personality != "balanced":
+			return false
+		_rivals[id] = {"materials": int(row.materials), "pact_until": expires, "personality": personality}
 	for site in sites:
 		var holder: String = fields[site.field].owner
 		if holder.is_empty() or (schema < 3 and holder not in [player, site.id]):
@@ -990,6 +995,21 @@ func advance_month() -> bool:
 		founded = Rivals.COUNCIL
 		_transfer_field(_local_fort, founded)
 	var changes := Rivals.advance(fields, _rivals, player, world_seed, month, founded, _rival_exhausted)
+	for id in _rivals:
+		if id == Rivals.COUNCIL:
+			continue
+		var house: Dictionary = _rivals[id]
+		if str(house.get("personality", "balanced")) != "aggressive":
+			continue
+		var adjacent := false
+		for f in fields.values():
+			if f.owner != id:
+				continue
+			for n in f.neighbors:
+				if fields[n].owner == player:
+					adjacent = true
+		if adjacent:
+			house.materials = mini(Rivals.STOCK_LIMIT, int(house.materials) + 1)
 	var news: PackedStringArray = []
 	if not founded.is_empty():
 		news.append("Am Vorposten hat sich ein Grenzrat gebildet.")
@@ -1395,3 +1415,11 @@ static func _polygon(points: Array) -> PackedVector2Array:
 	for point in points:
 		ring.append(Vector2(float(point[0]), float(point[1])))
 	return ring
+
+func rival_personality(id: String) -> String:
+	if not _rivals.has(id):
+		return "balanced"
+	return str(_rivals[id].get("personality", "balanced"))
+
+func rival_goal(id: String) -> String:
+	return Rivals.goal_for(rival_personality(id))
