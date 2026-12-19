@@ -233,7 +233,7 @@ func _ready() -> void:
 	bar.add_child(_button("+", func(): map.zoom_by(1.33)))
 	_border_banner = PanelContainer.new()
 	var warning_style := Interface.surface(Color("824132"), 9)
-	warning_style.border_color = Color("d98659")
+	warning_style.border_color = Interface.cb_color(Color("d98659"))
 	_border_banner.add_theme_stylebox_override("panel", warning_style)
 	stack.add_child(_border_banner)
 	var border_line := HBoxContainer.new()

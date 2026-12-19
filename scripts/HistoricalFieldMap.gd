@@ -4,11 +4,18 @@ extends Control
 signal field_selected(id: String)
 
 const TERRAIN := preload("res://assets/map/atlas_terrain.webp")
+const Interface = preload("res://scripts/ModernInterface.gd")
 const WORLD_SIZE := Vector2(1200, 760)
-const GRID := Color("29392d77")
-const GOLD := Color("ffe0a2")
-const TREATY := Color("75e7d3")
-const THREAT := Color("ffa476")
+static var GRID := Color("29392d77")
+static var GOLD := Color("ffe0a2")
+static var TREATY := Color("75e7d3")
+static var THREAT := Color("ffa476")
+
+static func _sync_palette() -> void:
+	GRID = Interface.cb_color(Color("29392d77"))
+	GOLD = Interface.cb_color(Color("ffe0a2"))
+	TREATY = Interface.cb_color(Color("75e7d3"))
+	THREAT = Interface.cb_color(Color("ffa476"))
 const STRUCTURES := {
 	"palisade": preload("res://assets/ui/tokens/building_walls.png"),
 	"storage": preload("res://assets/ui/tokens/building_market.png"),
@@ -16,6 +23,11 @@ const STRUCTURES := {
 }
 
 var rules
+var colorblind_mode: int = 0:
+	set(value):
+		colorblind_mode = value
+		Interface.set_colorblind_mode(value)
+		queue_redraw()
 var zoom := 1.0
 var _center := WORLD_SIZE * 0.5
 var _press := Vector2.ZERO
@@ -52,6 +64,7 @@ func _fade_activity(alpha: float) -> void:
 	_activity_layer.queue_redraw()
 
 func _draw_activity() -> void:
+	_sync_palette()
 	var scale_value := _scale()
 	_activity_layer.draw_set_transform(_offset(scale_value), 0, Vector2.ONE * scale_value)
 	for id in _activity_fields:
@@ -214,7 +227,8 @@ func _draw_event_mark(scale_value: float, offset: Vector2, bounds: Rect2) -> voi
 		draw_string(ThemeDB.fallback_font, point + Vector2(-2, 5), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GOLD)
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("132521"))
+	_sync_palette()
+	draw_rect(Rect2(Vector2.ZERO, size), Interface.cb_color(Color("132521")))
 	var scale_value := _scale()
 	var offset := _offset(scale_value)
 	draw_set_transform(offset, 0, Vector2.ONE * scale_value)
@@ -230,7 +244,8 @@ func _draw() -> void:
 	var partners := {}
 	var structures: Array = []
 	for site in rules.sites:
-		colors[site.id] = rules.player_color() if site.id == rules.player else Color(str(site.color))
+		var base_color: Color = rules.player_color() if site.id == rules.player else Color(str(site.color))
+		colors[site.id] = Interface.cb_color(base_color)
 		if rules.pact_until(site.id) > rules.month:
 			partners[site.id] = true
 	for field in rules.fields.values():
@@ -257,7 +272,7 @@ func _draw() -> void:
 			elif pact:
 				edge = TREATY
 			elif adjacent.has(field.id):
-				edge = Color("f1d699c0")
+				edge = Interface.cb_color(Color("f1d699c0"))
 			elif owner.a > 0:
 				edge = owner
 			draw_polyline(loop, edge, (2.7 if focused or pact or threatened else 1.15) / scale_value, true)

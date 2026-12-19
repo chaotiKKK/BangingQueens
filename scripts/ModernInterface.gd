@@ -9,9 +9,11 @@ const SEA := Color("78c6bd")
 const DEFAULT_APPEARANCE := 3
 # Bestehende IDs bleiben stabil, damit gespeicherte Einstellungen gültig bleiben.
 const THEME_NAMES := ["Dunkler Atlas", "Hoher Kontrast", "Heller Atlas", "Holz · Walnuss (Standard)", "Holz · Helle Eiche", "Pergament"]
+const COLORBLIND_MODES := ["Normal", "Protanopie", "Deuteranopie", "Tritanopie"]
 const WoodGrainScript = preload("res://scripts/WoodGrain.gd")
 static var appearance := DEFAULT_APPEARANCE
 static var text_scale := 1.0
+static var colorblind_mode := 0
 
 var main
 var navigation: HFlowContainer
@@ -105,6 +107,45 @@ static func _surface_color(color: Color) -> Color:
 
 static func is_light() -> bool:
 	return appearance in [2, 4, 5]
+
+static func is_high_contrast() -> bool:
+	return appearance == 1
+
+static func set_colorblind_mode(mode: int) -> void:
+	colorblind_mode = clampi(mode, 0, COLORBLIND_MODES.size() - 1)
+
+static func cb_color(color: Color) -> Color:
+	# Farbenblind-freundliche Anpassung: problematische Rot-/Gruentoeene
+	# werden in unterscheidbare Blau-/Orangetoeene verschoben.
+	if colorblind_mode == 0:
+		return color
+	var hsv := color
+	match colorblind_mode:
+		1: # Protanopie
+			if hsv.r > hsv.g and hsv.r > hsv.b:
+				hsv = Color("e69f00")
+			elif hsv.g > hsv.r and hsv.g > hsv.b:
+				hsv = Color("56b4e9")
+		2: # Deuteranopie
+			if hsv.r > hsv.g and hsv.r > hsv.b:
+				hsv = Color("d55e00")
+			elif hsv.g > hsv.r and hsv.g > hsv.b:
+				hsv = Color("0072b2")
+		3: # Tritanopie
+			if hsv.b > hsv.r and hsv.b > hsv.g:
+				hsv = Color("cc79a7")
+			elif hsv.g > hsv.r and hsv.g > hsv.b:
+				hsv = Color("009e73")
+	return hsv
+
+static func colorblind_color(color: Color) -> Color:
+	return cb_color(color)
+
+static func adjust_color(color: Color) -> Color:
+	return cb_color(color)
+
+static func palette_color(color: Color) -> Color:
+	return cb_color(color)
 
 static func disabled_text() -> Color:
 	return Color("756750") if is_light() else Color("9b927f")

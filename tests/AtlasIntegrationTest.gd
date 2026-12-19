@@ -36,6 +36,8 @@ class IsolatedLabelAtlas extends RefCounted:
 func _ready() -> void:
 	main = load("res://scenes/Main.tscn").instantiate()
 	add_child(main)
+	if DisplayServer.get_name() == "headless":
+		get_window().size = Vector2i(1280, 720)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	main._start(0)

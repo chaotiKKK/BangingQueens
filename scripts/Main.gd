@@ -172,6 +172,7 @@ var settings := {
 	"vsync": 1,
 	"ui_scale": 1.0,
 	"ui_theme": ModernInterfaceScript.DEFAULT_APPEARANCE,
+	"colorblind_mode": 0,
 	"text_scale": 1.0,
 	"map_motion": true,
 	"music": 55,
@@ -224,6 +225,7 @@ func _ready() -> void:
 	_setup_audio_buses()
 	_load_settings()
 	ModernInterfaceScript.appearance = int(settings["ui_theme"])
+	ModernInterfaceScript.colorblind_mode = int(settings.get("colorblind_mode", 0))
 	ModernInterfaceScript.text_scale = float(settings["text_scale"])
 	_apply_display_settings(false)
 	# Headless-Tests brauchen keinen Audio-Stream; die Wiedergabe kann beim
@@ -404,6 +406,7 @@ func _load_settings() -> void:
 	settings["vsync"] = clampi(int(cf.get_value("bild", "vsync", 1)), 0, 2)
 	settings["ui_scale"] = clampf(float(cf.get_value("bild", "ui_scale", 1.0)), 0.8, 1.2)
 	settings["ui_theme"] = clampi(int(cf.get_value("bild", "ui_theme", ModernInterfaceScript.DEFAULT_APPEARANCE)), 0, ModernInterfaceScript.THEME_NAMES.size() - 1)
+	settings["colorblind_mode"] = clampi(int(cf.get_value("bild", "farbenblind", 0)), 0, ModernInterfaceScript.COLORBLIND_MODES.size() - 1)
 	settings["text_scale"] = clampf(float(cf.get_value("bild", "text_scale", 1.0)), 1.0, 2.0)
 	settings["map_motion"] = bool(cf.get_value("bild", "kartenanimation", true))
 	settings["music"] = clampi(int(cf.get_value("ton", "musik", 55)), 0, 100)
@@ -420,6 +423,7 @@ func _save_settings() -> void:
 	cf.set_value("bild", "vsync", int(settings["vsync"]))
 	cf.set_value("bild", "ui_scale", float(settings["ui_scale"]))
 	cf.set_value("bild", "ui_theme", int(settings["ui_theme"]))
+	cf.set_value("bild", "farbenblind", int(settings["colorblind_mode"]))
 	cf.set_value("bild", "text_scale", float(settings["text_scale"]))
 	cf.set_value("bild", "kartenanimation", bool(settings["map_motion"]))
 	cf.set_value("ton", "musik", int(settings["music"]))
@@ -1434,6 +1438,18 @@ func _build_options_layer() -> void:
 			_save_settings()
 	)
 	bild.add_child(_option_row("Lesbarkeitsthema", opt_theme))
+	var opt_colorblind := _drop_option(ModernInterfaceScript.COLORBLIND_MODES)
+	opt_colorblind.select(int(settings["colorblind_mode"]))
+	opt_colorblind.item_selected.connect(func(index: int):
+		ModernInterfaceScript.set_colorblind_mode(index)
+		settings["colorblind_mode"] = index
+		if is_instance_valid(historical_field_start) and historical_field_start.has_method("_refresh"):
+			historical_field_start._refresh()
+			if historical_field_start.map != null:
+				historical_field_start.map.queue_redraw()
+		_save_settings()
+	)
+	bild.add_child(_option_row("Farbenblind-Modus", opt_colorblind))
 	opt_text_scale = _drop_option(["100 %", "125 %", "150 %", "200 %"])
 	var text_sizes := [1.0, 1.25, 1.5, 2.0]
 	opt_text_scale.select(maxi(0, text_sizes.find(float(settings["text_scale"]))))

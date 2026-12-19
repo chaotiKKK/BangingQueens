@@ -1,0 +1,27 @@
+# Godot generated
+.godot/
+*.import
+build/
+export/
+*.tmp
+*.log
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Tools
+.tools/
+build/
+
+# Android build
+android/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
