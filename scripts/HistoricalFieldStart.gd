@@ -1112,6 +1112,7 @@ func _refresh() -> void:
 		_ledger.text += "\nHofvorrat +%d Versorgung" % report.court_supply
 	if int(report.lost) > 0:
 		_ledger.text += "\nErsatzbedarf %d" % int(report.lost)
+	_ledger.text += "\nJahreszeit: " + rules.season_name()
 	var _td = Fields.Calendar.from_index(rules.target_month - 1)
 	_ledger.text += "\nZiel: bis %d n. Chr. · %d Monate verbleiben" % [int(_td.get("year", 2200)), rules.target_month - rules.month]
 	if not _last_save_time.is_empty():

@@ -981,6 +981,8 @@ func advance_month() -> bool:
 			materials += int(field.materials)
 			if str(field.get("specialization", "")) == "materials":
 				materials += 1
+			if str(field.get("specialization", "")) == "food" and current_season() == "spring":
+				field.food = mini(10, int(field.food) + 1)
 	if str(_dynasty.get("trait", "")) == "Händler":
 		materials += 2
 	var founded := ""
@@ -1021,6 +1023,24 @@ func advance_month() -> bool:
 
 func date_text() -> String:
 	return Calendar.format_index(month - 1)
+
+func current_season() -> String:
+	var m := (month - 1) % 12 + 1
+	if m in [12, 1, 2]:
+		return "winter"
+	if m in [3, 4, 5]:
+		return "spring"
+	if m in [6, 7, 8]:
+		return "summer"
+	return "autumn"
+
+func season_name() -> String:
+	match current_season():
+		"winter": return "Winter"
+		"spring": return "Frühling"
+		"summer": return "Sommer"
+		"autumn": return "Herbst"
+	return ""
 
 func pact_until(owner: String) -> int:
 	return int(_rivals.get(owner, {}).get("pact_until", 0))
@@ -1150,6 +1170,8 @@ func muster(house_id := "") -> Dictionary:
 				report.pact_supply += Rivals.PACT_SUPPLY
 	if owner == player and str(_dynasty.get("trait", "")) == "Krieger":
 		report.base += 4
+	if current_season() == "winter":
+		report.food = roundi(float(report.food) * 0.8)
 	report.levy = maxi(0, _levy_before_losses(report) - int(report.lost))
 	return report
 
