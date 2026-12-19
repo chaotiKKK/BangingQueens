@@ -50,6 +50,9 @@ var _palisade: Button
 var _specialize_button: Button
 var _trade_button: Button
 var _sfx: AudioStreamPlayer
+var _music_layers: Dictionary = {}
+var _music_state: String = "peace"
+var _music_ducked: bool = false
 var _attack: Button
 var _defense: Button
 var _politics: VBoxContainer
@@ -330,6 +333,7 @@ func _ready() -> void:
 	notes.add_child(_trade_button)
 	_sfx = AudioStreamPlayer.new()
 	add_child(_sfx)
+	_setup_music_layers()
 	_attack = _button("Angriff vorbereiten", func(): _open_battle(false))
 	notes.add_child(_attack)
 	_defense = _button("Verteidigung testen", func(): _open_battle(true))
@@ -1103,6 +1107,7 @@ func _refresh() -> void:
 		_research[kind].visible = field.owner == rules.player and not rules.unlocked.has(kind)
 		_research[kind].disabled = rules.materials < int(Fields.RESEARCH_COST[kind])
 	var report := rules.muster()
+	update_music()
 	_ledger.text = "%d %s · %d Werkstoffe\nAushebung: %d Rekruten\nVeteranen %d · Moral %d %%\nGrundaufgebot %d · Übungsplätze +%d\nNachbarn +%d · Fernbonus +%d\nVersorgung %d%s · Monat %d" % [
 		report.fields, "Feld" if report.fields == 1 else "Felder", rules.materials,
 		report.levy, report.veterans, report.morale, report.base, report.training, report.links, report.distant,
@@ -1189,3 +1194,44 @@ static func _button(text: String, callback: Callable) -> Button:
 	button.add_theme_color_override("font_color", Interface.readable(Color("fff6df")))
 	button.pressed.connect(callback)
 	return button
+
+func _setup_music_layers() -> void:
+	var stream = load("res://assets/audio/ambient.wav")
+	for name in ["base", "war", "peace", "victory"]:
+		var player := AudioStreamPlayer.new()
+		player.bus = "Musik"
+		player.volume_db = -80.0
+		if stream != null:
+			player.stream = stream
+			if stream is AudioStreamWAV:
+				stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		add_child(player)
+		player.play()
+		_music_layers[name] = player
+	update_music()
+
+func music_layer_names() -> Array:
+	return ["base", "war", "peace", "victory"]
+
+func update_music() -> void:
+	if _music_layers.is_empty():
+		return
+	var war := rules != null and rules.active_battle != null
+	var victory := rules != null and rules.campaign_complete()
+	var peace := not war and not victory
+	_music_state = "war" if war else ("victory" if victory else "peace")
+	_music_ducked = _event_panel != null and _event_panel.visible
+	var duck := 0.3 if _music_ducked else 1.0
+	for name in _music_layers:
+		var player: AudioStreamPlayer = _music_layers[name]
+		var target := 0.0
+		match name:
+			"base":
+				target = 0.5
+			"war":
+				target = 0.9 if war else 0.0
+			"peace":
+				target = 0.9 if peace else 0.0
+			"victory":
+				target = 0.9 if victory else 0.0
+		player.volume_db = linear_to_db(maxf(target * duck, 0.001)) if target > 0.0 else -80.0
