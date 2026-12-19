@@ -749,7 +749,7 @@ func _build(kind: String) -> void:
 
 func _specialize_field() -> void:
 	rules.snapshot_undo()
-	var field: Dictionary = rules.fields[rules.selected]
+	var field: Dictionary = rules.fields.get(rules.selected, {})
 	var current := str(field.get("specialization", ""))
 	var order := ["", "food", "materials", "levy"]
 	var index := order.find(current)
@@ -1039,10 +1039,10 @@ func _refresh() -> void:
 		_time_panel.refresh()
 	var site := rules.site_by_id(rules.player)
 	var ruler := rules.ruler_summary()
-	var location: String = ruler.land if ruler.land != "" else site.culture
-	_culture.text = "%s\n%s" % [ruler.house, location]
-	if ruler.has("trait") and not str(ruler.trait).is_empty():
-		_culture.text += " · %s" % ruler.trait
+	var location: String = str(ruler.get("land", "")) if str(ruler.get("land", "")) != "" else str(site.get("culture", ""))
+	_culture.text = "%s\n%s" % [str(ruler.get("house", "")), location]
+	if ruler.has("trait") and not str(ruler.get("trait", "")).is_empty():
+		_culture.text += " · %s" % str(ruler.get("trait", ""))
 	_dynasty_button.text = "Nachfolge fällig" if rules.succession_due() else "Haus & Nachfolge"
 	if _dynasty_panel.visible:
 		_dynasty_panel.refresh(rules)
@@ -1062,7 +1062,9 @@ func _refresh() -> void:
 			_hide_field_event()
 	var order := rules.council_order()
 	_court_button.text = "Hof" if order.is_empty() else "Hof · %d M." % (int(order.due) - rules.month)
-	var field: Dictionary = rules.fields[rules.selected]
+	var field: Dictionary = rules.fields.get(rules.selected, {})
+	if field.is_empty():
+		return
 	var owner := "Freies Feld"
 	if not str(field.owner).is_empty():
 		owner = "Eigenes Feld" if field.owner == rules.player else str(rules.site_by_id(field.owner).name)
@@ -1101,9 +1103,9 @@ func _refresh() -> void:
 		_research[kind].visible = field.owner == rules.player and not rules.unlocked.has(kind)
 		_research[kind].disabled = rules.materials < int(Fields.RESEARCH_COST[kind])
 	var report := rules.muster()
-	_ledger.text = "%d %s · %d Werkstoffe\nAushebung: %d Rekruten\nGrundaufgebot %d · Übungsplätze +%d\nNachbarn +%d · Fernbonus +%d\nVersorgung %d%s · Monat %d" % [
+	_ledger.text = "%d %s · %d Werkstoffe\nAushebung: %d Rekruten\nVeteranen %d · Moral %d %%\nGrundaufgebot %d · Übungsplätze +%d\nNachbarn +%d · Fernbonus +%d\nVersorgung %d%s · Monat %d" % [
 		report.fields, "Feld" if report.fields == 1 else "Felder", rules.materials,
-		report.levy, report.base, report.training, report.links, report.distant,
+		report.levy, report.veterans, report.morale, report.base, report.training, report.links, report.distant,
 		report.food + report.storage + report.pact_supply + report.court_supply,
 		(" · Pakt +%d" % report.pact_supply) if report.pact_supply > 0 else "", rules.month]
 	if int(report.court_supply) > 0:

@@ -42,6 +42,8 @@ var materials := 16
 var unlocked: Array[String] = ["militia"]
 var active_battle: Battle
 var _battle_context := {}
+var _veterans := 0
+var _morale := 100
 var _losses := {}
 var _rivals := {}
 var _rival_exhausted := {}
@@ -175,7 +177,7 @@ func checkpoint() -> Dictionary:
 		"unlocked": unlocked.duplicate(), "owned": owned, "losses": _losses.duplicate(), "rivals": rivals,
 		"demand": _demand.duplicate(), "next_demand": _next_demand, "dynasty": _dynasty.duplicate(true),
 		"court": {"order": council_order(), "effects": council_effects()}, "roads": road_links(), "innovations": innovation_state(),
-		"events": {"pending": pending_event(), "effect": _event_effect.duplicate(), "recent": _recent_events.duplicate()}, "log": _campaign_log.duplicate(), "difficulty": difficulty, "exhausted": _rival_exhausted.duplicate(), "target": target_month, "specializations": _specialization_state(), "food_bonus": _food_bonus.duplicate()}
+		"events": {"pending": pending_event(), "effect": _event_effect.duplicate(), "recent": _recent_events.duplicate()}, "log": _campaign_log.duplicate(), "difficulty": difficulty, "exhausted": _rival_exhausted.duplicate(), "target": target_month, "specializations": _specialization_state(), "food_bonus": _food_bonus.duplicate(), "veterans": _veterans, "morale": _morale}
 
 func _specialization_state() -> Dictionary:
 	var result := {}
@@ -286,6 +288,16 @@ static func restore_checkpoint(state: Dictionary) -> Dictionary:
 				return _invalid_checkpoint("Die Nahrungsboni des Feldspielstands sind ungültig.")
 		for bonus_id in bonus:
 			world._food_bonus[bonus_id] = int(bonus[bonus_id])
+	if state.has("veterans"):
+		var vets = state.get("veterans")
+		if not _whole_number(vets, 0, 10000):
+			return _invalid_checkpoint("Die Veteranen des Feldspielstands sind ungültig.")
+		world._veterans = int(vets)
+	if state.has("morale"):
+		var mor = state.get("morale")
+		if not _whole_number(mor, 0, 100):
+			return _invalid_checkpoint("Die Moral des Feldspielstands ist ungültig.")
+		world._morale = int(mor)
 	if schema >= 4:
 		if not world._restore_dynasty(state.get("dynasty")):
 			return _invalid_checkpoint("Die Herrscherfolge im Feldspielstand ist ungültig.")
@@ -1112,7 +1124,7 @@ func accept_offer(id: String, kind: String) -> bool:
 func muster(house_id := "") -> Dictionary:
 	var owner := player if house_id.is_empty() else house_id
 	var report := {"fields": 0, "base": 0, "food": 0, "training": 0, "links": 0, "distant": 0, "storage": 0,
-		"lost": int(_losses.get(owner, 0)), "pact_supply": 0, "court_supply": 0, "levy": 0}
+		"lost": int(_losses.get(owner, 0)), "pact_supply": 0, "court_supply": 0, "levy": 0, "veterans": _veterans, "morale": _morale}
 	for field in fields.values():
 		if field.owner != owner:
 			continue
@@ -1283,7 +1295,11 @@ func battle_preview(target_id: String, defending: bool, preferred_origin := "", 
 	var supplies := road_supply(local_field)
 	var incident := event_supply(local_field)
 	var local_levy := _levy_before_losses(report, supplies + incident)
-	var budget := maxi(0, local_levy + guard - int(report.lost))
+	var veteran_bonus := mini(_veterans, 6)
+	var budget := maxi(0, local_levy + guard + veteran_bonus - int(report.lost))
+	budget = roundi(float(budget) * (float(_morale) / 100.0))
+	if budget < 1:
+		budget = 1
 	guard = budget - maxi(0, local_levy - int(report.lost))
 	if budget < 1:
 		return {"ok": false, "reason": "Für die Aushebung fehlen Rekruten oder Versorgung."}
@@ -1310,6 +1326,11 @@ func apply_battle(simulation: Battle) -> bool:
 	var live_defense := bool(_battle_context.live_defense)
 	var player_won := simulation.winner == simulation.player_side
 	var outcome := "gewonnen" if player_won else "verloren"
+	if player_won:
+		_veterans += maxi(0, int(_battle_context.get("budget", 0)) - simulation.casualties(simulation.player_side))
+		_morale = mini(100, _morale + 5)
+	else:
+		_morale = maxi(10, _morale - 10)
 	if live_defense or not bool(_battle_context.defending):
 		_record_losses(player, simulation.casualties(simulation.player_side))
 		var enemy: String = _battle_context.enemy_owner
