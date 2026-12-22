@@ -11,6 +11,7 @@ const Council = preload("res://scripts/HistoricalFieldCouncil.gd")
 const Dynasty = preload("res://scripts/HistoricalFieldDynasty.gd")
 const Design = preload("res://scripts/HouseDesign.gd")
 const Rivals = preload("res://scripts/HistoricalFieldRivals.gd")
+const Diplomacy = preload("res://scripts/HistoricalFieldDiplomacy.gd")
 const Calendar = preload("res://scripts/CampaignCalendar.gd")
 const RESEARCH_COST := {"archers": 6, "guards": 7, "roads": Roads.RESEARCH_FEE}
 const SETTLEMENT_COST := 6
@@ -47,6 +48,13 @@ var _morale := 100
 var _losses := {}
 var _rivals := {}
 var _rival_exhausted := {}
+var _marriages := {}
+var _hostages := {}
+var _tributes := {}
+var _alliances := {}
+var _seen := {}
+var _scouts := {}
+var _battle_replay := {}
 var _local_fort := ""
 var month_news := ""
 var month_milestone := ""
@@ -128,6 +136,13 @@ func begin(start_id: String, seed: int, profile: Dictionary = {}, difficulty: in
 	_losses.clear()
 	_rivals.clear()
 	_rival_exhausted.clear()
+	_marriages.clear()
+	_hostages.clear()
+	_tributes.clear()
+	_alliances.clear()
+	_seen.clear()
+	_scouts.clear()
+	_battle_replay.clear()
 	_demand.clear()
 	_next_demand = clampi(FIRST_CONFLICT + (1 - difficulty), 2, FIRST_CONFLICT + 2)
 	_local_fort = ""
@@ -160,6 +175,9 @@ func begin(start_id: String, seed: int, profile: Dictionary = {}, difficulty: in
 				if site.id == player:
 					_local_fort = frontier.id
 				break
+	for _fid in fields:
+		if fields[_fid].owner == player:
+			_seen[_fid] = true
 	return true
 
 func checkpoint() -> Dictionary:
@@ -179,7 +197,7 @@ func checkpoint() -> Dictionary:
 		"unlocked": unlocked.duplicate(), "owned": owned, "losses": _losses.duplicate(), "rivals": rivals,
 		"demand": _demand.duplicate(), "next_demand": _next_demand, "dynasty": _dynasty.duplicate(true),
 		"court": {"order": council_order(), "effects": council_effects()}, "roads": road_links(), "innovations": innovation_state(),
-		"events": {"pending": pending_event(), "effect": _event_effect.duplicate(), "recent": _recent_events.duplicate()}, "log": _campaign_log.duplicate(), "difficulty": difficulty, "exhausted": _rival_exhausted.duplicate(), "target": target_month, "specializations": _specialization_state(), "food_bonus": _food_bonus.duplicate(), "veterans": _veterans, "morale": _morale}
+		"events": {"pending": pending_event(), "effect": _event_effect.duplicate(), "recent": _recent_events.duplicate()}, "log": _campaign_log.duplicate(), "difficulty": difficulty, "exhausted": _rival_exhausted.duplicate(), "target": target_month, "specializations": _specialization_state(), "food_bonus": _food_bonus.duplicate(), "veterans": _veterans, "morale": _morale, "marriages": _marriages.duplicate(true), "hostages": _hostages.duplicate(true), "tributes": _tributes.duplicate(true), "alliances": _alliances.duplicate(true), "seen": _seen.duplicate(), "scouts": _scouts.duplicate()}
 
 func _specialization_state() -> Dictionary:
 	var result := {}
@@ -300,6 +318,67 @@ static func restore_checkpoint(state: Dictionary) -> Dictionary:
 		if not _whole_number(mor, 0, 100):
 			return _invalid_checkpoint("Die Moral des Feldspielstands ist ungültig.")
 		world._morale = int(mor)
+	if state.has("marriages"):
+		var mraw = state.get("marriages")
+		if not mraw is Dictionary or mraw.size() > world._rivals.size():
+			return _invalid_checkpoint("Die Ehen des Feldspielstands sind ungültig.")
+		for house_id in mraw:
+			if not world._rivals.has(house_id) or not mraw[house_id] is Dictionary:
+				return _invalid_checkpoint("Die Ehen des Feldspielstands sind ungültig.")
+			world._marriages[house_id] = mraw[house_id].duplicate()
+	if state.has("hostages"):
+		var hraw = state.get("hostages")
+		if not hraw is Dictionary or hraw.size() > world.fields.size():
+			return _invalid_checkpoint("Die Geiseln des Feldspielstands sind ungültig.")
+		for held in hraw:
+			var hrow = hraw[held]
+			if not hrow is Dictionary or hrow.size() != 2 or not hrow.get("holder") is String or not _whole_number(hrow.get("until"), 0, world.month + Diplomacy.HOSTAGE_MONTHS):
+				return _invalid_checkpoint("Die Geiseln des Feldspielstands sind ungültig.")
+			var holder: String = str(hrow.holder)
+			if holder != "player" and not world._rivals.has(holder):
+				return _invalid_checkpoint("Die Geiseln des Feldspielstands sind ungültig.")
+			world._hostages[held] = {"holder": holder, "until": int(hrow.until)}
+	if state.has("tributes"):
+		var traw = state.get("tributes")
+		if not traw is Dictionary or traw.size() > world.fields.size():
+			return _invalid_checkpoint("Die Tribute des Feldspielstands sind ungültig.")
+		for from_id in traw:
+			var trow = traw[from_id]
+			if not trow is Dictionary or trow.size() != 3 or not trow.get("to") is String or not _whole_number(trow.get("amount"), Diplomacy.TRIBUTE_MIN) or not _whole_number(trow.get("until"), 0, world.month + Diplomacy.TRIBUTE_MONTHS):
+				return _invalid_checkpoint("Die Tribute des Feldspielstands sind ungültig.")
+			var to_id: String = str(trow.to)
+			if from_id != "player" and not world._rivals.has(from_id):
+				return _invalid_checkpoint("Die Tribute des Feldspielstands sind ungültig.")
+			if to_id != "player" and not world._rivals.has(to_id):
+				return _invalid_checkpoint("Die Tribute des Feldspielstands sind ungültig.")
+			world._tributes[from_id] = {"to": to_id, "amount": int(trow.amount), "until": int(trow.until)}
+	if state.has("alliances"):
+		var araw = state.get("alliances")
+		if not araw is Dictionary or araw.size() > world._rivals.size():
+			return _invalid_checkpoint("Die Bündnisse des Feldspielstands sind ungültig.")
+		for ally in araw:
+			var arow = araw[ally]
+			if not world._rivals.has(ally) or not arow is Dictionary or arow.size() != 2 or not _whole_number(arow.get("until"), 0, world.month + Diplomacy.ALLIANCE_MONTHS) or not arow.get("terms") is Dictionary or not Diplomacy.valid_terms(arow.terms):
+				return _invalid_checkpoint("Die Bündnisse des Feldspielstands sind ungültig.")
+			world._alliances[ally] = {"until": int(arow.until), "terms": arow.terms.duplicate()}
+	if state.has("seen"):
+		var sraw = state.get("seen")
+		if not sraw is Dictionary or sraw.size() > world.fields.size():
+			return _invalid_checkpoint("Die Sicht des Feldspielstands ist ungültig.")
+		for fid in sraw:
+			var seen_val = sraw[fid]
+			if not world.fields.has(fid) or not (seen_val is bool or _whole_number(seen_val, 0, 1)):
+				return _invalid_checkpoint("Die Sicht des Feldspielstands ist ungültig.")
+			if bool(seen_val):
+				world._seen[fid] = true
+	if state.has("scouts"):
+		var scraw = state.get("scouts")
+		if not scraw is Dictionary or scraw.size() > world.fields.size():
+			return _invalid_checkpoint("Die Kundschafter des Feldspielstands sind ungültig.")
+		for fid in scraw:
+			if not world.fields.has(fid) or not _whole_number(scraw[fid], world.month, world.month + 10):
+				return _invalid_checkpoint("Die Kundschafter des Feldspielstands sind ungültig.")
+			world._scouts[fid] = int(scraw[fid])
 	if schema >= 4:
 		if not world._restore_dynasty(state.get("dynasty")):
 			return _invalid_checkpoint("Die Herrscherfolge im Feldspielstand ist ungültig.")
@@ -472,6 +551,8 @@ func settle(id: String) -> bool:
 func _transfer_field(id: String, owner: String) -> void:
 	fields[id].owner = owner
 	_rival_exhausted.clear()
+	if owner == player:
+		_seen[id] = true
 
 func can_build(id: String) -> bool:
 	var field: Dictionary = fields.get(id, {})
@@ -975,6 +1056,8 @@ func advance_month() -> bool:
 		return false
 	month += 1
 	month_milestone = ""
+	_process_diplomacy()
+	_process_scouts()
 	for house_id in _losses.keys():
 		var remaining := maxi(0, int(_losses[house_id]) - 4)
 		if remaining == 0:
@@ -1383,6 +1466,11 @@ func apply_battle(simulation: Battle) -> bool:
 		if live_defense or (not _demand.is_empty() and (not _valid_demand_border(_demand.house, _demand.origin, _demand.target) \
 				or int(muster(_demand.house).levy) < 1)):
 			_close_demand()
+	_battle_replay = {"month": month, "target": str(_battle_context.get("target", "")),
+		"origin": str(_battle_context.get("origin", "")), "defending": bool(_battle_context.get("defending", false)),
+		"enemy_owner": str(_battle_context.get("enemy_owner", "")), "winner": int(simulation.winner),
+		"player_side": int(simulation.player_side), "casualties_player": int(simulation.casualties(simulation.player_side)),
+		"casualties_enemy": int(simulation.casualties(1 - simulation.player_side)), "budget": int(_battle_context.get("budget", 0))}
 	active_battle = null
 	_battle_context = {}
 	_prune_court()
@@ -1416,6 +1504,113 @@ static func _polygon(points: Array) -> PackedVector2Array:
 		ring.append(Vector2(float(point[0]), float(point[1])))
 	return ring
 
+func _process_scouts() -> void:
+	for target in _scouts.keys().duplicate():
+		if int(_scouts[target]) <= month:
+			_seen[target] = true
+			_scouts.erase(target)
+			log_event("Kundschafter melden: %s." % target)
+
+func _process_diplomacy() -> void:
+	# recurring tributes
+	for from_id in _tributes.keys().duplicate():
+		var t: Dictionary = _tributes[from_id]
+		if int(t.until) < month:
+			_tributes.erase(from_id)
+			continue
+		var amount := int(t.amount)
+		var to_id: String = str(t.to)
+		if from_id == "player":
+			if materials >= amount:
+				materials -= amount
+				if to_id != "player" and _rivals.has(to_id):
+					_rivals[to_id].materials = mini(Rivals.STOCK_LIMIT, int(_rivals[to_id].materials) + amount)
+		else:
+			if _rivals.has(from_id) and int(_rivals[from_id].materials) >= amount:
+				_rivals[from_id].materials -= amount
+				if to_id == "player":
+					materials += amount
+				elif _rivals.has(to_id):
+					_rivals[to_id].materials = mini(Rivals.STOCK_LIMIT, int(_rivals[to_id].materials) + amount)
+	# hostage expiry
+	for held in _hostages.keys().duplicate():
+		if int(_hostages[held].until) < month:
+			_hostages.erase(held)
+	# alliance expiry
+	for ally in _alliances.keys().duplicate():
+		if int(_alliances[ally].until) < month:
+			_alliances.erase(ally)
+
+func battle_replay() -> Dictionary:
+	return _battle_replay.duplicate(true)
+
+func replay() -> Dictionary:
+	return battle_replay()
+
+func last_battle_replay() -> Dictionary:
+	return battle_replay()
+
+func save_battle_replay(path: String = "user://battle_replay.json") -> bool:
+	return save_replay(path)
+
+func save_replay(path: String = "user://battle_replay.json") -> bool:
+	if _battle_replay.is_empty():
+		return false
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(_battle_replay))
+	file.close()
+	return true
+
+func export_replay(path: String = "user://battle_replay.json") -> bool:
+	return save_replay(path)
+
+func load_battle_replay(path: String = "user://battle_replay.json") -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var text := FileAccess.get_file_as_string(path)
+	var parsed = JSON.parse_string(text)
+	if not parsed is Dictionary:
+		return {}
+	_battle_replay = parsed.duplicate(true)
+	return _battle_replay.duplicate(true)
+
+func campaign_summary_image() -> Image:
+	var img := Image.create(640, 360, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.12, 0.14, 0.18, 1.0))
+	var summary := campaign_summary()
+	# draw a simple bar for materials/levy
+	var mat := int(summary.get("materials", 0))
+	var lev := int(summary.get("levy", 0))
+	for x in range(10, 10 + mini(mat, 300)):
+		for y in range(300, 320):
+			img.set_pixel(x, y, Color(0.85, 0.7, 0.3, 1.0))
+	for x in range(10, 10 + mini(lev, 300)):
+		for y in range(330, 350):
+			img.set_pixel(x, y, Color(0.3, 0.7, 0.85, 1.0))
+	return img
+
+func export_campaign_summary_image(path: String = "user://campaign_summary.png") -> bool:
+	return export_summary_image(path)
+
+func export_summary_image(path: String = "user://campaign_summary.png") -> bool:
+	var img := campaign_summary_image()
+	var err := img.save_png(path)
+	return err == OK
+
+func save_campaign_summary_image(path: String = "user://campaign_summary.png") -> bool:
+	return export_summary_image(path)
+
+func save_summary_image(path: String = "user://campaign_summary.png") -> bool:
+	return export_summary_image(path)
+
+func share_summary_image(path: String = "user://campaign_summary.png") -> bool:
+	return export_summary_image(path)
+
+func export_campaign_image(path: String = "user://campaign_summary.png") -> bool:
+	return export_summary_image(path)
+
 func rival_personality(id: String) -> String:
 	if not _rivals.has(id):
 		return "balanced"
@@ -1423,3 +1618,297 @@ func rival_personality(id: String) -> String:
 
 func rival_goal(id: String) -> String:
 	return Rivals.goal_for(rival_personality(id))
+
+# --- Diplomacy: marriages ---
+func marriage_preview(house_id: String) -> Dictionary:
+	var reason := ""
+	if house_id.is_empty() or not _rivals.has(house_id):
+		reason = "Unbekanntes Haus."
+	elif not _marriages.is_empty():
+		reason = "Es besteht bereits eine Ehe."
+	elif active_battle != null or is_defeated() or campaign_complete():
+		reason = "In dieser Lage ist keine Heirat möglich."
+	elif materials < Diplomacy.MARRIAGE_COST:
+		reason = "Es fehlen Werkstoffe."
+	return {"ok": reason.is_empty(), "reason": reason, "cost": Diplomacy.MARRIAGE_COST, "house": house_id}
+
+func marry(house_id: String) -> bool:
+	return form_marriage(house_id)
+
+func form_marriage(house_id: String) -> bool:
+	var offer := marriage_preview(house_id)
+	if not bool(offer.get("ok", false)):
+		return false
+	materials -= int(offer.cost)
+	_marriages[house_id] = {"since": month}
+	_rivals[house_id].pact_until = maxi(int(_rivals[house_id].pact_until), month + Rivals.TREATY_MONTHS)
+	_morale = mini(100, _morale + Diplomacy.MARRIAGE_BONUS_MORALE)
+	log_event("Heirat mit %s." % site_by_id(house_id).name)
+	return true
+
+func is_married() -> bool:
+	return not _marriages.is_empty()
+
+func is_married_to(house_id: String) -> bool:
+	return _marriages.has(house_id)
+
+func marriage_partner() -> String:
+	if _marriages.is_empty():
+		return ""
+	return str(_marriages.keys()[0])
+
+func marriage() -> bool:
+	return is_married()
+
+# --- Diplomacy: hostages ---
+func hostage_preview(house_id: String) -> Dictionary:
+	var reason := ""
+	if house_id.is_empty() or not _rivals.has(house_id):
+		reason = "Unbekanntes Haus."
+	elif active_battle != null or is_defeated() or campaign_complete():
+		reason = "In dieser Lage ist keine Geisel möglich."
+	return {"ok": reason.is_empty(), "reason": reason, "house": house_id}
+
+func take_hostage(house_id: String) -> bool:
+	var offer := hostage_preview(house_id)
+	if not bool(offer.get("ok", false)):
+		return false
+	_hostages[house_id] = {"holder": "player", "until": month + Diplomacy.HOSTAGE_MONTHS}
+	_rivals[house_id].pact_until = maxi(int(_rivals[house_id].pact_until), month + Rivals.PACT_MONTHS)
+	log_event("Geisel aus %s genommen." % site_by_id(house_id).name)
+	return true
+
+func send_hostage(house_id: String) -> bool:
+	var offer := hostage_preview(house_id)
+	if not bool(offer.get("ok", false)):
+		return false
+	_hostages["player"] = {"holder": house_id, "until": month + Diplomacy.HOSTAGE_MONTHS}
+	if _rivals.has(house_id):
+		_rivals[house_id].pact_until = maxi(int(_rivals[house_id].pact_until), month + Rivals.PACT_MONTHS)
+	log_event("Geisel an %s gesendet." % site_by_id(house_id).name)
+	return true
+
+func hold_hostage(house_id: String) -> bool:
+	return take_hostage(house_id)
+
+func release_hostage(house_id: String) -> bool:
+	if _hostages.has(house_id):
+		_hostages.erase(house_id)
+		return true
+	# release where player is held
+	if _hostages.has("player") and str(_hostages["player"].holder) == house_id:
+		_hostages.erase("player")
+		return true
+	return false
+
+func has_hostage(house_id: String) -> bool:
+	if _hostages.has(house_id):
+		return true
+	for held in _hostages:
+		if str(_hostages[held].holder) == house_id:
+			return true
+	return false
+
+func hostage(house_id: String) -> bool:
+	return has_hostage(house_id)
+
+# --- Diplomacy: tributes ---
+func tribute_preview(from_house: String, to_house: String, amount: int, months: int = Diplomacy.TRIBUTE_MONTHS) -> Dictionary:
+	var reason := ""
+	if amount < Diplomacy.TRIBUTE_MIN:
+		reason = "Zu geringer Tribut."
+	elif months < 1:
+		reason = "Ungültige Dauer."
+	elif from_house != "player" and not _rivals.has(from_house):
+		reason = "Unbekanntes Haus."
+	elif to_house != "player" and not _rivals.has(to_house):
+		reason = "Unbekanntes Haus."
+	elif from_house == to_house:
+		reason = "Gleiches Haus."
+	elif active_battle != null or is_defeated() or campaign_complete():
+		reason = "In dieser Lage ist kein Tribut möglich."
+	return {"ok": reason.is_empty(), "reason": reason, "from": from_house, "to": to_house, "amount": amount, "months": months}
+
+func pay_tribute(house_id: String, amount: int) -> bool:
+	# player pays rival
+	if not _rivals.has(house_id) or amount < Diplomacy.TRIBUTE_MIN or materials < amount:
+		return false
+	if active_battle != null or is_defeated() or campaign_complete():
+		return false
+	materials -= amount
+	_rivals[house_id].materials = mini(Rivals.STOCK_LIMIT, int(_rivals[house_id].materials) + amount)
+	_tributes["player"] = {"to": house_id, "amount": amount, "until": month}
+	log_event("Tribut an %s gezahlt." % site_by_id(house_id).name)
+	return true
+
+func demand_tribute(house_id: String, amount: int) -> bool:
+	# rival pays player
+	if not _rivals.has(house_id) or amount < Diplomacy.TRIBUTE_MIN:
+		return false
+	if active_battle != null or is_defeated() or campaign_complete():
+		return false
+	if int(_rivals[house_id].materials) < amount:
+		return false
+	_rivals[house_id].materials -= amount
+	materials += amount
+	_tributes[house_id] = {"to": "player", "amount": amount, "until": month}
+	log_event("Tribut von %s erhalten." % site_by_id(house_id).name)
+	return true
+
+func form_tribute(from_house: String, to_house: String, amount: int, months: int = Diplomacy.TRIBUTE_MONTHS) -> bool:
+	var offer := tribute_preview(from_house, to_house, amount, months)
+	if not bool(offer.get("ok", false)):
+		return false
+	_tributes[from_house] = {"to": to_house, "amount": amount, "until": month + months}
+	log_event("Tribut vereinbart.")
+	return true
+
+func tribute(house_id: String, amount: int) -> bool:
+	return demand_tribute(house_id, amount)
+
+func tribute_until(house_id: String) -> int:
+	if _tributes.has(house_id):
+		return int(_tributes[house_id].until)
+	return 0
+
+# --- Diplomacy: alliances with terms ---
+func alliance_preview(house_id: String, months: int = Diplomacy.ALLIANCE_MONTHS, terms: Dictionary = {}) -> Dictionary:
+	var reason := ""
+	if house_id.is_empty() or not _rivals.has(house_id):
+		reason = "Unbekanntes Haus."
+	elif months < 1:
+		reason = "Ungültige Dauer."
+	elif not Diplomacy.valid_terms(terms):
+		reason = "Ungültige Bedingungen."
+	elif active_battle != null or is_defeated() or campaign_complete():
+		reason = "In dieser Lage ist kein Bündnis möglich."
+	elif materials < Diplomacy.ALLIANCE_COST:
+		reason = "Es fehlen Werkstoffe."
+	return {"ok": reason.is_empty(), "reason": reason, "house": house_id, "months": months, "cost": Diplomacy.ALLIANCE_COST, "terms": terms.duplicate()}
+
+func form_alliance(house_id: String, months: int = Diplomacy.ALLIANCE_MONTHS, terms: Dictionary = {}) -> bool:
+	var offer := alliance_preview(house_id, months, terms)
+	if not bool(offer.get("ok", false)):
+		return false
+	materials -= int(offer.cost)
+	_alliances[house_id] = {"until": month + months, "terms": terms.duplicate()}
+	if _rivals.has(house_id):
+		_rivals[house_id].pact_until = maxi(int(_rivals[house_id].pact_until), month + months)
+	log_event("Bündnis mit %s." % site_by_id(house_id).name)
+	return true
+
+func ally(house_id: String, months: int = Diplomacy.ALLIANCE_MONTHS, terms: Dictionary = {}) -> bool:
+	return form_alliance(house_id, months, terms)
+
+func break_alliance(house_id: String) -> bool:
+	if not _alliances.has(house_id):
+		return false
+	_alliances.erase(house_id)
+	log_event("Bündnis mit %s beendet." % site_by_id(house_id).name)
+	return true
+
+func is_allied(house_id: String) -> bool:
+	if not _alliances.has(house_id):
+		return false
+	return int(_alliances[house_id].until) > month
+
+func alliance_until(house_id: String) -> int:
+	if not _alliances.has(house_id):
+		return 0
+	return int(_alliances[house_id].until)
+
+func alliance_terms(house_id: String) -> Dictionary:
+	if not _alliances.has(house_id):
+		return {}
+	return _alliances[house_id].terms.duplicate()
+
+# --- Diplomacy: queries ---
+func diplomacy_state() -> Dictionary:
+	return {"marriages": _marriages.duplicate(true), "hostages": _hostages.duplicate(true),
+		"tributes": _tributes.duplicate(true), "alliances": _alliances.duplicate(true)}
+
+func diplomacy() -> Dictionary:
+	return diplomacy_state()
+
+func marriages() -> Dictionary:
+	return _marriages.duplicate(true)
+
+func hostages() -> Dictionary:
+	return _hostages.duplicate(true)
+
+func tributes() -> Dictionary:
+	return _tributes.duplicate(true)
+
+func alliances() -> Dictionary:
+	return _alliances.duplicate(true)
+
+func alliance(house_id: String, months: int = Diplomacy.ALLIANCE_MONTHS, terms: Dictionary = {}) -> bool:
+	return form_alliance(house_id, months, terms)
+
+# --- Fog of war / scouts ---
+const SCOUT_COST := 2
+const SCOUT_MONTHS := 1
+
+func is_seen(id: String) -> bool:
+	if not fields.has(id):
+		return false
+	if fields[id].owner == player:
+		return true
+	return _seen.has(id)
+
+func reveal_field(id: String) -> bool:
+	if not fields.has(id):
+		return false
+	_seen[id] = true
+	return true
+
+func scout_preview(target: String) -> Dictionary:
+	var reason := ""
+	if not fields.has(target):
+		reason = "Unbekanntes Feld."
+	elif is_seen(target):
+		reason = "Bereits erkundet."
+	elif active_battle != null or is_defeated() or campaign_complete():
+		reason = "In dieser Lage ist keine Kundschaft möglich."
+	elif materials < SCOUT_COST:
+		reason = "Es fehlen Werkstoffe."
+	return {"ok": reason.is_empty(), "reason": reason, "target": target, "cost": SCOUT_COST, "months": SCOUT_MONTHS}
+
+func scout(target: String) -> bool:
+	return send_scout(target)
+
+func send_scout(target: String) -> bool:
+	var offer := scout_preview(target)
+	if not bool(offer.get("ok", false)):
+		return false
+	materials -= int(offer.cost)
+	_seen[target] = true
+	log_event("Kundschafter entsandt nach %s." % target)
+	return true
+
+func dispatch_scout(target: String) -> bool:
+	var offer := scout_preview(target)
+	if not bool(offer.get("ok", false)):
+		return false
+	materials -= int(offer.cost)
+	_scouts[target] = month + SCOUT_MONTHS
+	return true
+
+func scout_field(target: String) -> bool:
+	return send_scout(target)
+
+func enemy_strength(id: String) -> int:
+	if not fields.has(id):
+		return -1
+	var owner: String = str(fields[id].owner)
+	if owner.is_empty() or owner == player:
+		return -1
+	if not is_seen(id):
+		return -1
+	return int(muster(owner).levy)
+
+func field_strength(id: String) -> int:
+	return enemy_strength(id)
+
+func fog_state() -> Dictionary:
+	return {"seen": _seen.duplicate(), "scouts": _scouts.duplicate()}
